@@ -81,6 +81,7 @@ request fails, the tile shows the HTTP status, such as `404` or `429`.
 Other labels include `timeout`, `network`, and `decode`.
 
 Derpitui writes a rotating debug log to
-`${XDG_CONFIG_HOME:-~/.config}/derpitui/debug.log`. It records search
-requests, thumbnail attempts and retries, decoding, and graphics sent to
-the terminal. API keys and search text are omitted.
+`${XDG_CONFIG_HOME:-~/.config}/derpitui/debug.log`. It records the detected
+terminal and graphics capabilities, search requests, thumbnail attempts and
+retries, decoding, and graphics sent to the terminal. API keys and search text
+are omitted.
