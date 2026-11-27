@@ -47,7 +47,9 @@ FEEDS = {
     "h": ("Home", "*", "created_at"),
     "t": ("Trending", "created_at.gte:3 days ago", "score"),
     "w": ("Watched", "my:watched", "created_at"),
+    "u": ("Favorites", "my:faves", "created_at"),
 }
+ACCOUNT_FEEDS = {"Watched", "Favorites"}
 SORT_LABELS = {
     "created_at": "Upload date",
     "score": "Score",
@@ -94,7 +96,8 @@ HELP_ROWS = (
     ("← / →", "Move left and right on the browser (Changes page in list view)"),
     ("PgUp / PgDn", "Previous / next page"),
     ("p", "Jump to a page by number"),
-    ("h / t / w", "Toggles between (h)ome, (t)rending, and (w)atched"),
+    ("h / t / w", "Home, Trending, or Watched"),
+    ("u", "Browse your Derpibooru favorites"),
     ("r", "Reload media"),
     ("q", "quit"),
     (None, ""),
@@ -1169,7 +1172,7 @@ class KittyPreview:
     def delete(self, image_id):
         sys.stdout.write(f"\x1b_Ga=d,d=I,i={image_id},q=2;\x1b\\")
 
-    def show(self, image, y, x, width, height, *, zoom=1, pan=(0, 0)):
+    def show(self, image, y, x, width, height, *, zoom=1, pan=(0, 0), damaged_rows=()):
         cell_width, cell_height = cell_pixels()
         bounds = (max(1, width * cell_width), max(1, height * cell_height))
         (left, top, right, bottom), (pixels_w, pixels_h) = zoom_geometry(image.size, bounds, zoom, pan)
@@ -1182,6 +1185,13 @@ class KittyPreview:
             crop = f",x={left},y={top},w={right - left},h={bottom - top}"
         placement = (id(image), y, x, columns, lines, crop)
         if placement == self.placement:
+            if damaged_rows and any(row in damaged_rows for row in range(y, y + lines)):
+                # WezTerm attaches graphics to text cells. Replace damaged cells
+                # using the cached image data, including any animation frames.
+                sys.stdout.write(f"\x1b7\x1b[{y + 1};{x + 1}H"
+                                 f"\x1b_Ga=p,i={self.image_id},q=2,C=1,c={columns},r={lines}{crop};\x1b\\"
+                                 "\x1b8")
+                sys.stdout.flush()
             return
         if image.video:
             first, _ = image.frames[0]
@@ -1421,6 +1431,9 @@ class Browser:
         self.image_load_progress = None
         self.full_load_progress = None
         self.graphics = KittyPreview()
+        self.wezterm_graphics = False
+        self.previous_text_rows = ()
+        self.damaged_graphics_rows = set()
         self.players = []
         self.help = False
         self.help_offset = 0
@@ -1456,7 +1469,7 @@ class Browser:
         self.images = []
         self.total = self.selected = self.offset = self.grid_offset = 0
         search = self.restore_filter(replace(self.search, filter_id=None, page=1))
-        if search.feed == "Watched" and not api.key:
+        if search.feed in ACCOUNT_FEEDS and not api.key:
             search = replace(search, query="*", sort="created_at", order="desc", feed="Home")
         self.submit(search)
 
@@ -1844,6 +1857,37 @@ class Browser:
         ))
         self.still_stage += 1
 
+    def present_media(self, placements, **view):
+        if not self.wezterm_graphics:
+            self.screen.refresh()
+            for renderer, image, area in placements:
+                renderer.show(image, *area, **view)
+            return
+
+        rows, cols = self.screen.getmaxyx()
+        text_rows = tuple(self.screen.instr(y, 0, cols) for y in range(rows))
+        damaged = {y for y, row in enumerate(text_rows)
+                   if y >= len(self.previous_text_rows) or row != self.previous_text_rows[y]}
+        damaged.update(self.damaged_graphics_rows)
+        self.damaged_graphics_rows.clear()
+        self.previous_text_rows = text_rows
+        # Batch curses' text writes and the graphics repairs for one repaint.
+        sync = bool(placements) and (bool(damaged) or any(
+            renderer.placement is None or renderer.placement[0] != id(image)
+            for renderer, image, _ in placements
+        ))
+        if sync:
+            sys.stdout.write("\x1b[?2026h")
+            sys.stdout.flush()
+        try:
+            self.screen.refresh()
+            for renderer, image, area in placements:
+                renderer.show(image, *area, damaged_rows=damaged, **view)
+        finally:
+            if sync:
+                sys.stdout.write("\x1b[?2026l")
+                sys.stdout.flush()
+
     def draw(self):
         screen = self.screen
         screen.erase()
@@ -1879,6 +1923,7 @@ class Browser:
         put(screen, 0, 0, f"Derpibooru  |  {search.feed or search.query}", cols, curses.A_BOLD)
         put(screen, 1, 0, f"{search.sort} {search.order}  ·  Filter {filter_name}  ·  "
             f"{'Signed in' if self.api.key else 'Guest'}", cols)
+        put(screen, 2, 0, "h Home  t Trending  w Watched  u Favorites", cols)
         page_label = f"Page {search.page}/{self.page_count}"
         result_count = f"  ·  {self.total:,} results"
         if len(page_label + result_count) <= left:
@@ -1905,12 +1950,10 @@ class Browser:
             if len(footer) + len(shortcut) + 2 + len(help_hint) < cols:
                 footer += f"  {shortcut}"
         self.draw_footer(rows, cols, footer + help_hint)
-        screen.refresh()
-        for renderer, image, area in tiles:
-            renderer.show(image, *area)
         if placement:
-            self.graphics.show(self.preview_image, *placement)
-        else:
+            tiles.append((self.graphics, self.preview_image, placement))
+        self.present_media(tiles)
+        if not placement:
             self.graphics.clear()
 
     def clear_grid(self):
@@ -2163,11 +2206,9 @@ class Browser:
         image = self.full_image or self.preview_image
         if image is None:
             put(self.screen, 0, 0, self.preview_error or "Loading media…", cols)
-        self.screen.refresh()
-        if image is not None:
-            self.graphics.show(image, 0, 0, cols, media_bottom,
-                               zoom=1.25 ** self.zoom_steps, pan=self.zoom_pan)
-        else:
+        placement = [(self.graphics, image, (0, 0, cols, media_bottom))] if image is not None else []
+        self.present_media(placement, zoom=1.25 ** self.zoom_steps, pan=self.zoom_pan)
+        if not placement:
             self.graphics.clear()
 
     def draw_viewer(self, post, x, width, rows):
@@ -2255,6 +2296,8 @@ class Browser:
             return
         # A terminal scroll region spans both panes and moves graphics with the text.
         self.screen.redrawln(start, bottom - start)
+        if self.wezterm_graphics:
+            self.damaged_graphics_rows.update(range(start, bottom))
         if isinstance(self.graphics, SixelPreview):
             for renderer in self.grid_tiles.values():
                 if renderer.area is not None:
@@ -2556,6 +2599,7 @@ class Browser:
             LOG.warning("prompt interrupted label=%r", label)
             return None
         finally:
+            self.previous_text_rows = ()
             try:
                 curses.curs_set(0)
             except curses.error:
@@ -2803,8 +2847,8 @@ class Browser:
 
     def change_feed(self, key):
         feed, query, sort = FEEDS[key]
-        if feed == "Watched" and not self.api.key:
-            self.status = "Open Options (o) to sign in and see your watched tags."
+        if feed in ACCOUNT_FEEDS and not self.api.key:
+            self.status = f"Open Options (o) to sign in and browse {feed.lower()}."
             return
         self.replace_pending_search(query=query, sort=sort, order="desc", page=1, feed=feed)
 
@@ -2843,6 +2887,13 @@ class Browser:
             self.graphics = SixelPreview()
         if not self.graphics.supported:
             self.grid_view = False
+        self.wezterm_graphics = (
+            isinstance(self.graphics, KittyPreview) and self.graphics.supported
+            and os.environ.get("TERM_PROGRAM", "").casefold() == "wezterm"
+        )
+        if self.wezterm_graphics:
+            self.screen.idlok(False)
+            self.screen.idcok(False)
         LOG.info("browser started terminal=%r terminal_program=%r size=%s cell_pixels=%s "
                  "renderer=%s supported=%s grid=%s authenticated=%s",
                  os.environ.get("TERM"), os.environ.get("TERM_PROGRAM"), self.screen.getmaxyx(),
@@ -2875,6 +2926,7 @@ class Browser:
                     LOG.debug("terminal resized size=%s cell_pixels=%s", self.screen.getmaxyx(),
                               cell_pixels())
                     self.clear_grid()
+                    self.previous_text_rows = ()
                     if isinstance(self.graphics, SixelPreview):
                         self.graphics.clear()
                         self.screen.clearok(True)

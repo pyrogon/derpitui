@@ -1,10 +1,46 @@
 # Derpitui
 
+I wanted to browse derpibooru on a command line like a true sperg, so I slopped this together with AI
+
+
 Derpitui is a keyboard-driven command-line interface for Derpibooru on Linux and
-macOS. Search, filter, and sort posts, then browse results in a list or thumbnail
-grid. Sign in to your Derpibooru account for saved filters and watched tags.
-Play GIFs and WebM videos directly in supported terminals, and press `s` to save
-the original media.
+macOS(untested by theoretically possible)
+
+##Features##
+-Watch animated GIFs and WebM post with sound! WOW! (See compatible browsers)
+-Search and browse derpibooru's entire library
+-Log into your derpibooru account to view your favorite and select your saved filters (optional)
+-Switch between Home, Trending, and Watched results easily
+-Watch media in either your terminal window or send it to your chosen default media player
+-Read comments for some reason
+
+<AGENT>
+
+## Tested terminals
+
+| Terminal | Live test result |
+| --- | --- |
+| Kitty | Inline previews and the thumbnail grid worked. |
+| Ghostty | Inline previews and the thumbnail grid worked. |
+| WezTerm | Inline previews and the thumbnail grid worked after the redraw fix. |
+| Konsole | Inline previews worked after the graphics detection fix. |
+| xterm | Inline Sixel previews did not render in our test. |
+
+## Terminal compatibility
+
+Derpitui checks your terminal for Kitty graphics and falls back to Sixel when
+the terminal advertises it. Sixel support is experimental. If inline graphics
+are unavailable, you can still browse the list, save media, and press Enter to
+open media in an external player.
+
+## Dependencies
+
+- **Python 3.10+** on Linux or macOS.
+- **Pillow 10+** for image decoding. The installation command below installs it
+  automatically.
+- **mpv** for inline video, streamed GIFs, and the Sixel fallback. Run
+  `mpv --vo=help` and check for the `kitty` video output driver. mpv is also the
+  default external player.
 
 ## Install and run
 
@@ -16,71 +52,15 @@ pipx install .
 derpitui
 ```
 
-After installation, run `derpitui` from any directory. If your shell cannot find
-it, run `pipx ensurepath` and open a new terminal.
+After installation, run `derpitui` from any directory. If your shell cannot
+find it, run `pipx ensurepath` and open a new terminal. If you already have
+Python and Pillow, you can also run `python3 derpitui.py` from the project
+directory.
 
-If you already have Python 3.10+ and Pillow installed, you can also run
-`python3 derpitui.py` directly from the project directory.
+### Test your terminal
 
-## Terminal support
+Run this inside the terminal you want to test.
 
-- **Fully supported** — Kitty and Ghostty 1.4 or newer support inline images,
-  the thumbnail grid, and native GIF animation.
-- **Partially supported** — WezTerm and Konsole can show inline images.
-  GIF playback depends on what Derpitui detects. foot, iTerm2, and xterm
-  can use the Sixel fallback when enabled. For xterm, try `xterm -ti vt340`.
-- **Text only** — Terminals without detected Kitty graphics or Sixel support,
-  such as stock Alacritty and macOS Terminal, can browse the list, save posts,
-  and open media in an external player.
-
-Inline video and streamed GIFs require mpv with the Kitty video output driver.
-Run `mpv --vo=help` and look for `kitty`.
-
-## Controls
-
-| Key | Action |
-| --- | --- |
-| `/` | Search |
-| ↑ / ↓ | Select a result |
-| ← / → | Change pages in the list, move through thumbnails or fullscreen images |
-| `p` | Jump to a page by number |
-| `h` / `t` / `w` | Home / Trending / Watched (sign in for Watched) |
-| `o` | Open Options |
-| `d` / `D` | Toggle post details below the media |
-| `c` in Details | Show or close comments. Use ↑ and ↓ to scroll |
-| `s` | Save the original |
-| Enter | Open media in an external player |
-| `f` / `F` | Full-terminal view / display fullscreen |
-| `m` / `v` | Mute / adjust video volume with ↑ and ↓ |
-| `?` / `q` | Show help / quit |
-
-In fullscreen, press `z` to zoom. Use `=` and `-` to zoom in and out and the
-arrow keys to pan. Press `z` or Esc to exit zoom mode. The bottom-right bar
-shows progress while media loads, buffers, or saves.
-
-## Options
-
-Sort, order, page item limit, results view, video looping, GIF thumbnail
-animation, and download folder are remembered across launches. The default is
-50 items per page. Choose **Page item limit** to enter any number from 1 to 50.
-Videos loop by default. **Animate GIF thumbnails** is off by default and works
-in terminals with native GIF animation support. Downloads go to
-`~/Downloads/Derpitui` unless you choose another folder.
-
-To sign in, get your Derpibooru API key from
-[Account Settings](https://derpibooru.org/registrations/edit) and enter it under
-**Options → Sign in**. Filter choices are saved separately for your account
-and guest browsing.
-
-Run `derpitui browse --help` for launch-time search and filter options.
-
-## Debugging
-
-The thumbnail grid shows `load` while a tile is waiting for an image. If a
-request fails, the tile shows the HTTP status, such as `404` or `429`.
-Other labels include `timeout`, `network`, and `decode`.
-
-Derpitui writes a rotating debug log to
-`${XDG_CONFIG_HOME:-~/.config}/derpitui/debug.log`. It records search
-requests, thumbnail attempts and retries, decoding, and graphics sent to
-the terminal. API keys and search text are omitted.
+```sh
+derpitui browse 'safe' --per-page 20
+```
