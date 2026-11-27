@@ -1066,6 +1066,66 @@ def terminal_owns_window(window_pid):
     return False
 
 
+@dataclass(frozen=True)
+class TerminalInfo:
+    name: str
+    term: str | None
+    program: str | None
+    multiplexer: str | None
+
+
+def detect_terminal(environment=None) -> TerminalInfo:
+    """Identify the terminal emulator and multiplexer from session variables."""
+    environment = os.environ if environment is None else environment
+    term = environment.get("TERM")
+    program = environment.get("TERM_PROGRAM")
+    term_name = (term or "").lower()
+    term_family = term_name.partition("-")[0]
+    if environment.get("TMUX") or term_family == "tmux":
+        multiplexer = "tmux"
+    elif environment.get("STY"):
+        multiplexer = "GNU Screen"
+    elif term_family == "screen":
+        multiplexer = "screen-compatible"
+    else:
+        multiplexer = None
+
+    # Generic terminal types such as xterm-256color are shared by several emulators.
+    names_by_term = {
+        "xterm-kitty": "Kitty",
+        "xterm-ghostty": "Ghostty",
+        "wezterm": "WezTerm",
+        "foot": "foot",
+        "foot-extra": "foot",
+        "alacritty": "Alacritty",
+        "alacritty-direct": "Alacritty",
+    }
+    names_by_program = {
+        "kitty": "Kitty",
+        "ghostty": "Ghostty",
+        "wezterm": "WezTerm",
+        "iterm.app": "iTerm2",
+        "apple_terminal": "macOS Terminal",
+        "vscode": "VS Code",
+        "alacritty": "Alacritty",
+    }
+    name = names_by_term.get(term_name) or names_by_program.get((program or "").lower())
+    if name is None:
+        names_by_variable = {
+            "KITTY_PID": "Kitty",
+            "KONSOLE_VERSION": "Konsole",
+            "WEZTERM_PANE": "WezTerm",
+            "GHOSTTY_RESOURCES_DIR": "Ghostty",
+            "ALACRITTY_WINDOW_ID": "Alacritty",
+            "XTERM_VERSION": "xterm",
+        }
+        matches = {emulator for variable, emulator in names_by_variable.items() if environment.get(variable)}
+        # Shells can inherit variables from the terminal that launched the current one.
+        if len(matches) == 1:
+            name = matches.pop()
+    return TerminalInfo(name or "Unknown", term, program, multiplexer)
+
+
 def cell_pixels():
     try:
         rows, cols, pixels_x, pixels_y = struct.unpack(
@@ -1107,7 +1167,8 @@ class KittyPreview:
         self.image_id = self.image_ids[0]
         self.placement = None
 
-    def probe(self, screen):
+    def probe(self, screen, terminal=None):
+        terminal = terminal or detect_terminal()
         still_id, animation_id = self.image_ids
         pixel = "s=1,v=1,f=24,t=d;AAAA"
         sys.stdout.write(f"\x1b_Ga=q,i={still_id},{pixel}\x1b\\"
@@ -1144,9 +1205,7 @@ class KittyPreview:
             options, status = match.groups()
             if status == "OK":
                 acknowledged.update(options.split(","))
-        konsole = bool(os.environ.get("KONSOLE_VERSION")) and not (
-            os.environ.get("TMUX") or os.environ.get("STY")
-        )
+        konsole = terminal.name == "Konsole" and terminal.multiplexer is None
         self.supported = f"i={still_id}" in acknowledged or konsole
         self.animation = self.supported and f"i={animation_id}" in acknowledged
         reply = attributes.search(replies)
@@ -1430,6 +1489,7 @@ class Browser:
         self.still_stage = 0
         self.image_load_progress = None
         self.full_load_progress = None
+        self.terminal = detect_terminal()
         self.graphics = KittyPreview()
         self.wezterm_graphics = False
         self.previous_text_rows = ()
@@ -2882,21 +2942,23 @@ class Browser:
             curses.curs_set(0)
         except curses.error:
             pass
-        self.graphics.probe(self.screen)
+        self.graphics.probe(self.screen, self.terminal)
         if not self.graphics.supported and self.graphics.sixel_available:
             self.graphics = SixelPreview()
         if not self.graphics.supported:
             self.grid_view = False
         self.wezterm_graphics = (
             isinstance(self.graphics, KittyPreview) and self.graphics.supported
-            and os.environ.get("TERM_PROGRAM", "").casefold() == "wezterm"
+            and self.terminal.name == "WezTerm"
         )
         if self.wezterm_graphics:
             self.screen.idlok(False)
             self.screen.idcok(False)
-        LOG.info("browser started terminal=%r terminal_program=%r size=%s cell_pixels=%s "
+        LOG.info("browser started terminal=%r terminal_program=%r emulator=%r multiplexer=%r "
+                 "size=%s cell_pixels=%s "
                  "renderer=%s supported=%s grid=%s authenticated=%s",
-                 os.environ.get("TERM"), os.environ.get("TERM_PROGRAM"), self.screen.getmaxyx(),
+                 self.terminal.term, self.terminal.program, self.terminal.name, self.terminal.multiplexer,
+                 self.screen.getmaxyx(),
                  cell_pixels(), type(self.graphics).__name__, self.graphics.supported,
                  self.grid_view, bool(self.api.key))
         self.screen.timeout(100)
