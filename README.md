@@ -14,8 +14,6 @@ macOS(untested by theoretically possible)
 -Watch media in either your terminal window or send it to your chosen default media player
 -Read comments for some reason
 
-<AGENT>
-
 ## Tested terminals
 
 | Terminal | Live test result |
