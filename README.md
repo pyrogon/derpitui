@@ -25,13 +25,13 @@ If you already have Python 3.10+ and Pillow installed, you can also run
 ## Terminal support
 
 - **Fully supported** — Kitty and Ghostty 1.4 or newer support inline images,
-  the thumbnail grid, and native GIF animation.
-- **Partially supported** — WezTerm and Konsole can show inline images.
-  GIF playback depends on what Derpitui detects. foot, iTerm2, and xterm
-  can use the Sixel fallback when enabled. For xterm, try `xterm -ti vt340`.
-- **Text only** — Terminals without detected Kitty graphics or Sixel support,
-  such as stock Alacritty and macOS Terminal, can browse the list, save posts,
-  and open media in an external player.
+  the thumbnail grid, and native GIF animation. Both have been tested.
+- **Partially supported** — Konsole supports still thumbnails and Viewer
+  playback. WezTerm can show inline images. foot, iTerm2, and xterm can use
+  the Sixel fallback when enabled. For xterm, try `xterm -ti vt340`.
+- **Text only** — Alacritty, Ptyxis, and Cool Retro Term used the list in
+  testing. Text mode also works on macOS Terminal and supports browsing,
+  saving posts, and opening media in an external player.
 
 Inline video and streamed GIFs require mpv with the Kitty video output driver.
 Run `mpv --vo=help` and look for `kitty`.
